@@ -409,6 +409,7 @@ details.roadmap .tasks{margin-top:8px}
 .toggle input{width:20px;height:20px;accent-color:var(--pink)}
 .slots{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
 .clip{display:inline-flex;gap:2px}
+.shift-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
 .clip-x{padding:5px 8px}
 .slot{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:8px;border-radius:16px;background:var(--bg)}
 .slot .ic{--s:52px}
@@ -1052,6 +1053,35 @@ function planDay(){
   playTick();
   toast(`Planned ${changes.length} task${changes.length === 1 ? "" : "s"}` + (left.length ? `; ${left.length} didn't fit` : "") + ". Drag or tap to adjust.", false, { act:"undo-plan", label:"Undo" });
 }
+/* slide the rest of today's timeline earlier or later (calendar events stay put) */
+function shiftTargets(){
+  const now = new Date(), cut = now.getHours() * 60 + now.getMinutes() - 60;
+  return onDay(today()).filter(t => !t.done && !t.skipped && t.time && toMin(t.time) >= cut);
+}
+function openShift(){
+  const n = shiftTargets().length;
+  SH = { mode:"shift" };
+  const b = (m, l) => `<button class="btn${m > 0 ? " primary" : ""}" data-action="shift-day" data-mins="${m}">${l}</button>`;
+  showSheet(`<h4 id="sheet-h">Shift the rest of today</h4>
+    <p class="muted" style="margin-bottom:14px">${n ? `Moves ${n} unfinished item${n === 1 ? "" : "s"} from now on, including routines. Calendar events stay where they are.` : "Nothing left on today's timeline to move."}</p>
+    ${n ? `<div class="shift-btns">${b(-60, "1h earlier")}${b(-30, "30m earlier")}${b(30, "30m later")}${b(60, "1h later")}</div>` : ""}
+    <div class="sheet-foot"><span></span><button class="btn" data-action="close">Close</button></div>`);
+}
+function shiftDay(mins){
+  const changes = [];
+  for(const t of shiftTargets()){
+    const m = toMin(t.time) + mins;
+    if(m < 0 || m > 23 * 60 + 45) continue;
+    const id = t.virtual ? "r_" + t.routineId + "_" + t.rdate : t.id;
+    changes.push({ id:t.virtual ? t.id : id, undoId:id, prev:{ time:t.time }, next:{ time:fromMin(m) } });
+  }
+  if(!changes.length){ toast("Nothing to move."); return; }
+  changes.forEach(c => updTask(c.id, c.next));
+  S.lastPlan = changes.map(c => ({ id:c.undoId, prev:c.prev }));
+  closeSheet(); playTick();
+  const h = Math.abs(mins) >= 60 ? (Math.abs(mins) / 60) + "h" : Math.abs(mins) + "m";
+  toast(`Moved ${changes.length} item${changes.length === 1 ? "" : "s"} ${h} ${mins > 0 ? "later" : "earlier"}.`, false, { act:"undo-plan", label:"Undo" });
+}
 function undoPlan(){
   (S.lastPlan || []).forEach(c => updTask(c.id, c.prev));
   S.lastPlan = null; toast("Plan undone");
@@ -1116,7 +1146,7 @@ function renderToday(){
     }
     if(!placed) rows += `<li class="now" aria-label="Now"><span>Now · ${esc(fmtTime(now))}</span></li>`;
     tl = `<div class="card sticker timeline">
-      <div class="tl-h"><span class="subhead" style="margin:0">${I.clock} Timeline</span><span class="tl-btns"><button class="mini" data-write data-action="plan-day">✦ Plan my day</button><button class="mini ghosty" data-write data-action="add" data-date="${today()}" data-time="1">+ At a time</button></span></div>
+      <div class="tl-h"><span class="subhead" style="margin:0">${I.clock} Timeline</span><span class="tl-btns"><button class="mini" data-write data-action="plan-day">✦ Plan my day</button><button class="mini ghosty" data-write data-action="shift-open">⇵ Shift</button><button class="mini ghosty" data-write data-action="add" data-date="${today()}" data-time="1">+ At a time</button></span></div>
       ${adevs.length ? `<div class="allday">${adevs.map(e => `<span class="evchip">${I.cal}${esc(e.title)}</span>`).join("")}</div>` : ""}
       <ul class="tasks tl-list">${rows}</ul></div>`;
   }
@@ -1808,6 +1838,8 @@ document.addEventListener("click", e => {
       break; }
     case "nudge": { const ti = document.getElementById("sh-time"); if(ti){ const base = ti.value || nowHM(); let m = toMin(base) + Number(b.dataset.d); m = Math.max(0, Math.min(23 * 60 + 45, m)); ti.value = fromMin(m); } break; }
     case "plan-day": planDay(); break;
+    case "shift-open": openShift(); break;
+    case "shift-day": shiftDay(Number(b.dataset.mins)); break;
     case "undo-plan": undoPlan(); document.getElementById("toast").hidden = true; break;
     case "clear-time": { const ti = document.getElementById("sh-time"); if(ti) ti.value = ""; break; }
     case "routines": openRoutines(); break;
